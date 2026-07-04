@@ -6,7 +6,7 @@ from project_management.auth import hash_password,verify_password,create_access_
 from project_management.schemas import UserCreate,UserOut,Token,LoginRequest,ProjectCreate,ProjectOut,TaskOut,TaskCreate
 router = APIRouter()
 
-#Sign In and Login Routes
+#Sign up and Login Routes
 
 @router.post("/signup",response_model=UserOut)
 def create_user(user:UserCreate,db:Session=Depends(get_db)):
