@@ -15,3 +15,13 @@ class UserOut(BaseModel):
 class Token(BaseModel):
     access_token:str
     token_type:str = "Bearer"
+class ProjectCreate(BaseModel):
+    title:str
+    description:str | None = None
+class ProjectOut(BaseModel):
+    id:int
+    title:str
+    description:str | None = None
+    owner_id:int
+    created_at:datetime
+    model_config={"from_attributes":True}

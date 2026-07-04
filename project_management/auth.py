@@ -4,7 +4,8 @@ from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 from fastapi import Depends,HTTPException
 from fastapi.security import OAuth2PasswordBearer
-from project_management.database import get_db,User
+from project_management.database import get_db
+from project_management.models import User
 pwd_context = CryptContext(schemes=["bcrypt"],deprecated="auto")
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
@@ -39,7 +40,7 @@ def create_access_token(data:dict):
     to_encode = data.copy()
     expiry =datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRY_MINUTES)
     to_encode.update({"exp":expiry})
-    return jwt.encode(to_encode,SECRET_KEY,algorithms=[ALGORITHM])
+    return jwt.encode(to_encode,SECRET_KEY,algorithm=ALGORITHM)
 
 def decode_access_token(token:str):
     try:
