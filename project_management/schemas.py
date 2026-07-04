@@ -25,3 +25,16 @@ class ProjectOut(BaseModel):
     owner_id:int
     created_at:datetime
     model_config={"from_attributes":True}
+class TaskCreate(BaseModel):
+    title:str
+    description:str | None = None
+    status:str | None = "ToDo"
+    due_date:datetime | None = None
+class TaskOut(BaseModel):
+    id:int
+    title:str
+    description:str | None = None
+    status:str
+    due_date:datetime | None = None
+    created_at:datetime
+    model_config={"from_attributes":True}

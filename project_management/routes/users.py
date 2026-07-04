@@ -3,8 +3,10 @@ from fastapi import APIRouter ,HTTPException, Depends
 from project_management.database import get_db
 from project_management.models import User,Project, Task
 from project_management.auth import hash_password,verify_password,create_access_token,get_current_user
-from project_management.schemas import UserCreate,UserOut,Token,LoginRequest,ProjectCreate,ProjectOut
+from project_management.schemas import UserCreate,UserOut,Token,LoginRequest,ProjectCreate,ProjectOut,TaskOut,TaskCreate
 router = APIRouter()
+
+#Sign In and Login Routes
 
 @router.post("/signup",response_model=UserOut)
 def create_user(user:UserCreate,db:Session=Depends(get_db)):
@@ -32,6 +34,9 @@ def Login_User(user:LoginRequest,db:Session=Depends(get_db)):
 @router.get("/me",response_model=UserOut)
 def read_current_user(current_user:User = Depends(get_current_user)):
     return current_user
+
+#Project Routes
+
 @router.post("/projects",response_model=ProjectOut)
 def create_project(project:ProjectCreate,db:Session=Depends(get_db),current_user:User=Depends(get_current_user)):
     new_project= Project(title=project.title,description=project.description,owner_id=current_user.id)
@@ -67,3 +72,58 @@ def delete_project(project_id:int,db:Session=Depends(get_db),current_user:User=D
     db.delete(db_project)
     db.commit()
     return {"detail": "Project deleted"}
+
+#Task Routes
+
+@router.post("/projects/{project_id}/tasks",response_model=TaskOut)
+def create_task(project_id:int,task:TaskCreate,db:Session=Depends(get_db),current_user:User=Depends(get_current_user)):
+    db_project = db.query(Project).filter(Project.id==project_id,Project.owner_id==current_user.id).first()
+    if not db_project:
+        raise HTTPException(status_code=404,detail="Project not found")
+    new_task=Task(title=task.title,description=task.description,status=task.status,due_date=task.due_date,project_id=project_id)
+    db.add(new_task)
+    db.commit()
+    db.refresh(new_task)
+    return new_task
+@router.get("/projects/{project_id}/tasks",response_model=list[TaskOut])
+def get_tasks(project_id:int,db:Session=Depends(get_db),current_user:User=Depends(get_current_user)):
+    db_project = db.query(Project).filter(Project.id==project_id,Project.owner_id==current_user.id).first()
+    if not db_project:
+        raise HTTPException(status_code=404,detail="Project not found")
+    tasks = db.query(Task).filter(Task.project_id==project_id).all()
+    return tasks
+@router.put("/projects/{project_id}/tasks/{task_id}",response_model=TaskOut)
+def update_task(project_id:int,task_id:int,task:TaskCreate,db:Session=Depends(get_db),current_user:User=Depends(get_current_user)):
+    db_project = db.query(Project).filter(Project.id==project_id,Project.owner_id==current_user.id).first()
+    if not db_project:
+        raise HTTPException(status_code=404,detail="Project not found")
+    db_task = db.query(Task).filter(Task.id==task_id,Task.project_id==project_id).first()
+    if not db_task:
+        raise HTTPException(status_code=404,detail="Task not found")
+    db_task.title = task.title
+    db_task.description = task.description
+    db_task.status = task.status
+    db_task.due_date = task.due_date
+    db.commit()
+    db.refresh(db_task)
+    return db_task
+@router.get("/projects/{project_id}/tasks/{task_id}",response_model=TaskOut)
+def get_task(project_id:int,task_id:int,db:Session=Depends(get_db),current_user:User=Depends(get_current_user)):
+    db_project = db.query(Project).filter(Project.id==project_id,Project.owner_id==current_user.id).first()
+    if not db_project:
+        raise HTTPException(status=404,detail="Project not found")
+    db_task = db.query(Task).filter(Task.id==task_id,Task.project_id==project_id).first()
+    if not db_task:
+        raise HTTPException(status_code=404,detail="Task not found")
+    return db_task
+@router.delete("/projects/{project_id}/tasks/{task_id}")
+def delete_task(project_id:int,task_id:int,db:Session=Depends(get_db),current_user:User=Depends(get_current_user)):
+    db_project = db.query(Project).filter(Project.id==project_id,Project.owner_id==current_user.id).first()
+    if not db_project:
+        raise HTTPException(status_code=404,detail="Project not found")
+    db_task = db.query(Task).filter(Task.id==task_id,Task.project_id==project_id).first()
+    if not db_task:
+        raise HTTPException(status_code=404,detail="Task not found")
+    db.delete(db_task)
+    db.commit()
+    return {"detail":"Task deleted"}
