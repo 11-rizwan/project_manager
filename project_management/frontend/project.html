@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tasks — ProjectFlow</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="app-header">
+    <div class="logo">ProjectFlow</div>
+    <div class="header-actions">
+      <span class="user-badge" id="userBadge">...</span>
+      <button class="btn btn-secondary btn-sm" id="logoutBtn">Logout</button>
+    </div>
+  </header>
+
+  <!-- Main -->
+  <main class="main-content">
+    <a href="dashboard.html" class="back-link">← Back to Projects</a>
+
+    <div class="page-header">
+      <div>
+        <h1 id="projectTitle">Loading...</h1>
+        <p id="projectDesc" style="margin-top:0.3rem"></p>
+      </div>
+      <button class="btn btn-primary btn-sm" id="newTaskBtn">+ New Task</button>
+    </div>
+
+    <!-- Kanban Board -->
+    <div class="kanban-board">
+      <div class="kanban-col">
+        <div class="kanban-col-header">
+          <h3>To Do</h3>
+          <span class="col-badge badge-todo" id="count-ToDo">0</span>
+        </div>
+        <div id="col-ToDo"></div>
+      </div>
+
+      <div class="kanban-col">
+        <div class="kanban-col-header">
+          <h3>In Progress</h3>
+          <span class="col-badge badge-progress" id="count-InProgress">0</span>
+        </div>
+        <div id="col-InProgress"></div>
+      </div>
+
+      <div class="kanban-col">
+        <div class="kanban-col-header">
+          <h3>Done</h3>
+          <span class="col-badge badge-done" id="count-Done">0</span>
+        </div>
+        <div id="col-Done"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Task Modal -->
+  <div class="modal-overlay" id="taskModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="taskModalTitle">New Task</h3>
+        <button class="modal-close" id="closeTaskModal">&times;</button>
+      </div>
+
+      <div class="form-group">
+        <label for="taskTitle">Title</label>
+        <input type="text" id="taskTitle" placeholder="e.g. Build login endpoint">
+      </div>
+
+      <div class="form-group">
+        <label for="taskDesc">Description (optional)</label>
+        <textarea id="taskDesc" placeholder="What needs to be done?"></textarea>
+      </div>
+
+      <div class="form-group">
+        <label for="taskStatus">Status</label>
+        <select id="taskStatus">
+          <option value="ToDo">To Do</option>
+          <option value="InProgress">In Progress</option>
+          <option value="Done">Done</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="taskDue">Due Date (optional)</label>
+        <input type="date" id="taskDue">
+      </div>
+
+      <div class="alert alert-error" id="taskModalError"></div>
+
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="cancelTaskModal">Cancel</button>
+        <button class="btn btn-primary" id="saveTaskBtn" style="width:auto">Save Task</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API   = "http://localhost:8000";
+    const token = localStorage.getItem("token");
+    if (!token) window.location.href = "index.html";
+
+    const headers = {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${token}`
+    };
+
+    // Get project id from URL
+    const params    = new URLSearchParams(window.location.search);
+    const projectId = params.get("id");
+    if (!projectId) window.location.href = "dashboard.html";
+
+    let editingTaskId = null;
+
+    // ── Load project info ──
+    async function loadProject() {
+      try {
+        const res = await fetch(`${API}/projects/${projectId}`, { headers });
+        if (!res.ok) { window.location.href = "dashboard.html"; return; }
+        const project = await res.json();
+        document.getElementById("projectTitle").textContent = project.title;
+        document.getElementById("projectDesc").textContent  = project.description || "";
+        document.title = `${project.title} — ProjectFlow`;
+      } catch (e) {}
+    }
+
+    // ── Load & render tasks ──
+    async function loadTasks() {
+      try {
+        const res   = await fetch(`${API}/projects/${projectId}/tasks`, { headers });
+        if (res.status === 401) { logout(); return; }
+        const tasks = await res.json();
+        renderTasks(tasks);
+      } catch (e) {}
+    }
+
+    function renderTasks(tasks) {
+      const cols   = { ToDo: [], InProgress: [], Done: [] };
+      const colMap = { ToDo: "ToDo", InProgress: "InProgress", Done: "Done" };
+
+      tasks.forEach(t => {
+        const col = colMap[t.status] || "ToDo";
+        cols[col].push(t);
+      });
+
+      Object.entries(cols).forEach(([col, colTasks]) => {
+        document.getElementById(`count-${col}`).textContent = colTasks.length;
+        const el = document.getElementById(`col-${col}`);
+
+        if (colTasks.length === 0) {
+          el.innerHTML = `<div style="text-align:center;padding:1rem;color:var(--muted);font-size:0.82rem;">No tasks here</div>`;
+          return;
+        }
+
+        el.innerHTML = colTasks.map(t => `
+          <div class="task-card">
+            <h4>${escHtml(t.title)}</h4>
+            ${t.description ? `<p>${escHtml(t.description)}</p>` : ""}
+            <div class="task-meta">
+              ${t.due_date ? `<span class="due-date">📅 ${formatDate(t.due_date)}</span>` : `<span></span>`}
+              <div class="task-actions">
+                <button class="btn-icon edit" onclick="openEditTask(${t.id}, '${escHtml(t.title)}', '${escHtml(t.description||'')}', '${t.status}', '${t.due_date||''}')">✏️</button>
+                <button class="btn-icon" onclick="deleteTask(${t.id})">🗑️</button>
+              </div>
+            </div>
+          </div>`).join("");
+      });
+    }
+
+    // ── Modal ──
+    function openModal() {
+      editingTaskId = null;
+      document.getElementById("taskModalTitle").textContent = "New Task";
+      document.getElementById("taskTitle").value  = "";
+      document.getElementById("taskDesc").value   = "";
+      document.getElementById("taskStatus").value = "ToDo";
+      document.getElementById("taskDue").value    = "";
+      document.getElementById("taskModalError").style.display = "none";
+      document.getElementById("taskModal").classList.add("active");
+      document.getElementById("taskTitle").focus();
+    }
+
+    function openEditTask(id, title, desc, status, due) {
+      editingTaskId = id;
+      document.getElementById("taskModalTitle").textContent = "Edit Task";
+      document.getElementById("taskTitle").value  = title;
+      document.getElementById("taskDesc").value   = desc;
+      document.getElementById("taskStatus").value = status;
+      document.getElementById("taskDue").value    = due ? due.split("T")[0] : "";
+      document.getElementById("taskModalError").style.display = "none";
+      document.getElementById("taskModal").classList.add("active");
+    }
+
+    function closeTaskModal() {
+      document.getElementById("taskModal").classList.remove("active");
+    }
+
+    document.getElementById("newTaskBtn").onclick       = openModal;
+    document.getElementById("closeTaskModal").onclick   = closeTaskModal;
+    document.getElementById("cancelTaskModal").onclick  = closeTaskModal;
+
+    document.getElementById("taskModal").addEventListener("click", function(e) {
+      if (e.target === this) closeTaskModal();
+    });
+
+    // ── Save task ──
+    document.getElementById("saveTaskBtn").addEventListener("click", async function () {
+      const title       = document.getElementById("taskTitle").value.trim();
+      const description = document.getElementById("taskDesc").value.trim();
+      const status      = document.getElementById("taskStatus").value;
+      const due_date    = document.getElementById("taskDue").value || null;
+      const errorEl     = document.getElementById("taskModalError");
+      errorEl.style.display = "none";
+
+      if (!title) {
+        errorEl.textContent = "Title is required.";
+        errorEl.style.display = "block";
+        return;
+      }
+
+      const url    = editingTaskId
+        ? `${API}/projects/${projectId}/tasks/${editingTaskId}`
+        : `${API}/projects/${projectId}/tasks`;
+      const method = editingTaskId ? "PUT" : "POST";
+
+      try {
+        const res = await fetch(url, {
+          method, headers,
+          body: JSON.stringify({ title, description, status, due_date })
+        });
+        if (res.ok) { closeTaskModal(); loadTasks(); }
+        else {
+          const d = await res.json();
+          errorEl.textContent = d.detail || "Failed to save task.";
+          errorEl.style.display = "block";
+        }
+      } catch (e) {
+        errorEl.textContent = "Connection error.";
+        errorEl.style.display = "block";
+      }
+    });
+
+    // ── Delete task ──
+    async function deleteTask(id) {
+      if (!confirm("Delete this task?")) return;
+      await fetch(`${API}/projects/${projectId}/tasks/${id}`, { method: "DELETE", headers });
+      loadTasks();
+    }
+
+    // ── Logout ──
+    function logout() {
+      localStorage.removeItem("token");
+      window.location.href = "index.html";
+    }
+    document.getElementById("logoutBtn").onclick = logout;
+
+    // ── Load user info ──
+    async function loadMe() {
+      try {
+        const res = await fetch(`${API}/me`, { headers });
+        if (res.ok) {
+          const user = await res.json();
+          document.getElementById("userBadge").textContent = user.name || user.email;
+        }
+      } catch (e) {}
+    }
+
+    // ── Helpers ──
+    function escHtml(str) {
+      return String(str).replace(/[&<>"']/g, c =>
+        ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+
+    function formatDate(dateStr) {
+      if (!dateStr) return "";
+      const d = new Date(dateStr);
+      return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    }
+
+    // ── Init ──
+    loadMe();
+    loadProject();
+    loadTasks();
+  </script>
+</body>
+</html>
