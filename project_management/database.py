@@ -1,4 +1,5 @@
 import sqlalchemy as sa
+
 engine = sa.create_engine("sqlite:///app.db", echo=True)
 
 SessionLocal = sa.orm.sessionmaker(autocommit=False, autoflush=False,bind=engine)
