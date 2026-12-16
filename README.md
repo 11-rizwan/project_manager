@@ -1,6 +1,6 @@
 # Project Manager
 
-A full-stack project and task management application built with FastAPI, SQLAlchemy, SQLite, and a plain HTML/CSS/JavaScript frontend.
+A full-stack project and task management application built with FastAPI, SQLAlchemy, Postgresql, and a plain HTML/CSS/JavaScript frontend.
 
 Users can register, sign in, create projects, and manage tasks on a Kanban-style board.
 
@@ -13,7 +13,7 @@ Users can register, sign in, create projects, and manage tasks on a Kanban-style
 - Create, view, edit, and delete tasks
 - Task statuses: To Do, In Progress, and Done
 - Optional task due dates
-- SQLite database storage
+- Postgresql database storage
 - Interactive FastAPI API documentation
 - Locust load-testing configuration
 
@@ -23,7 +23,7 @@ Users can register, sign in, create projects, and manage tasks on a Kanban-style
 - FastAPI
 - Uvicorn
 - SQLAlchemy
-- SQLite
+- Postgresql
 - Pydantic
 - python-jose
 - Passlib
@@ -55,6 +55,8 @@ project_manager/
 |   |   |-- users.py
 |   `-- static/
 |       `-- styles.css
+|-- scripts/
+|   `-- migrate_sqlite_to_postgres.py
 `-- testing/
     `-- locustfile.py
 ```
@@ -68,76 +70,68 @@ Choose one setup method:
 
 ## Run Locally on Windows
 
-Open PowerShell in the project root and run:
+The recommended setup runs both the app and PostgreSQL in Docker Compose. Follow the [SQLite-to-PostgreSQL migration](#migrate-existing-sqlite-data) steps first if you want to keep existing records, then open http://localhost:8000.
+
+To run Uvicorn directly from a Python virtual environment, start the Compose database first, activate your environment, install `project_management/requirements.txt`, and set the PostgreSQL URL:
 
 ```powershell
-cd C:\Users\mohamed_rizwan\Desktop\projects
+docker compose up -d db
 
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
+python -m pip install -r project_management\requirements.txt
 
-python -m pip install --upgrade pip
-python -m pip install `
-  bcrypt==4.0.1 `
-  cryptography==49.0.0 `
-  fastapi==0.138.2 `
-  email-validator==2.3.0 `
-  psycopg2-binary==2.9.12 `
-  pydantic==2.13.4 `
-  pydantic-core==2.46.4 `
-  python-jose==3.5.0 `
-  python-multipart==0.0.32 `
-  SQLAlchemy==2.0.51 `
-  uvicorn==0.49.0 `
-  passlib==1.9.6
-
+$env:POSTGRES_PASSWORD = (Get-Content .env | Where-Object { $_ -like "POSTGRES_PASSWORD=*" }) -replace "^POSTGRES_PASSWORD=", ""
+$env:DATABASE_URL = "postgresql+psycopg2://project_manager:$($env:POSTGRES_PASSWORD)@127.0.0.1:5433/project_manager"
 python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Then open:
-
-- Application: http://127.0.0.1:8000
-- Swagger UI: http://127.0.0.1:8000/docs
-- ReDoc: http://127.0.0.1:8000/redoc
-
-Stop the server with `Ctrl+C`.
-
-To deactivate the virtual environment:
-
-```powershell
-deactivate
-```
-
-> The existing `project_management/requirements.txt` is UTF-16 encoded and does not list `passlib`. The direct installation command above works around both issues.
+The direct Python setup expects the migration to have been run if SQLite records need to be retained. Stop Uvicorn with `Ctrl+C`.
 
 ## Run with Docker
 
-Start Docker Desktop, then run:
+Create a root `.env` file containing a generated password:
 
 ```powershell
-cd C:\Users\mohamed_rizwan\Desktop\projects
-docker compose up --build
+$password = python -c "import secrets; print(secrets.token_hex(32))"
+Set-Content -Encoding ASCII .env "POSTGRES_PASSWORD=$password"
 ```
 
-Open http://localhost:8000.
+The root `.gitignore` excludes `.env`. Start PostgreSQL and import existing SQLite data with:
 
-Stop and remove the containers:
+```powershell
+docker compose run --rm migrate
+```
+
+Then build and start the app:
+
+```powershell
+docker compose up --build -d web
+docker compose ps
+docker compose logs -f web
+```
+
+Open http://localhost:8000. PostgreSQL is available to local development tools at `127.0.0.1:5433`; the web container connects to the database service at `db:5432`.
+
+Stop containers without deleting the database volume:
 
 ```powershell
 docker compose down
 ```
 
-Stop containers and remove built images:
+> Do not use `docker compose down -v` unless you intend to delete the PostgreSQL database.
+
+## Migrate Existing SQLite Data
+
+The migration command copies users, projects, and tasks from root `app.db`, preserving their IDs and password hashes. It refuses to write into non-empty PostgreSQL tables and leaves `app.db` unchanged. The source database should not be receiving writes while the migration runs.
 
 ```powershell
-docker compose down --rmi local
+docker compose run --rm migrate
 ```
 
-The Docker setup exposes port `8000` and starts Uvicorn with:
+Expected output includes the number of records copied from each table. The migration runs inside a transaction, and the PostgreSQL ID sequences are reset to continue after the imported IDs.
 
-```text
-uvicorn main:app --host 0.0.0.0 --port 8000
-```
+If PostgreSQL already contains records, the migration stops rather than overwrite or duplicate them. Back up `app.db` before migrating. After confirming the PostgreSQL copy works, retain the SQLite file as a backup until you no longer need it.
 
 ## API Overview
 
@@ -211,13 +205,13 @@ Supported task statuses are `ToDo`, `InProgress`, and `Done`.
 
 ## Database
 
-The application uses SQLAlchemy with SQLite:
+The application uses SQLAlchemy with PostgreSQL. Set `DATABASE_URL` to a PostgreSQL connection string; SQLite URLs are no longer accepted by the application:
 
 ```text
-sqlite:///app.db
+postgresql+psycopg2://project_manager:<password>@db:5432/project_manager
 ```
 
-The database file is created as `app.db` in the project root. Tables are created automatically when [main.py](main.py) starts.
+In Docker Compose, the PostgreSQL database is persisted in the named `postgres_data` volume. Tables are created automatically when [main.py](main.py) starts. The SQLite database is only used as the source for the one-time migration script.
 
 The main entities are:
 
@@ -240,7 +234,7 @@ Open http://localhost:8089, set the number of users and spawn rate, and start th
 
 The load test creates a unique user, signs in, creates a project, and exercises project/task list and task creation endpoints.
 
-> Load tests create records in `app.db`. Use a separate database or disposable environment if needed.
+> Load tests create records in PostgreSQL. Use a separate database or disposable environment if needed.
 
 ## Configuration Notes
 
@@ -248,7 +242,7 @@ The load test creates a unique user, signs in, creates a project, and exercises 
 - CORS allows all origins, methods, and headers.
 - The JWT secret and token-expiry settings are currently stored in [project_management/auth.py](project_management/auth.py).
 - Access tokens expire after 30 minutes.
-- The JWT secret and database configuration should be moved to environment variables before deployment.
+- The database URL is supplied through the `DATABASE_URL` environment variable.
 - The frontend HTML pages are not currently registered as FastAPI routes. [main.py](main.py) only exposes the root page directly; static assets are mounted under `/static`.
 
 ## Troubleshooting

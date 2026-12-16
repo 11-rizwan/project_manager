@@ -1,5 +1,47 @@
 services:
+  db:
+    image: postgres:16-alpine
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_DB: project_manager
+      POSTGRES_USER: project_manager
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U project_manager -d project_manager"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   web:
     build: .
     ports:
       - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg2://project_manager:${POSTGRES_PASSWORD}@db:5432/project_manager
+    depends_on:
+      db:
+        condition: service_healthy
+
+  migrate:
+    build: .
+    command:
+      - python
+      - -m
+      - scripts.migrate_sqlite_to_postgres
+      - --sqlite-file
+      - /source/app.db
+    environment:
+      DATABASE_URL: postgresql+psycopg2://project_manager:${POSTGRES_PASSWORD}@db:5432/project_manager
+    volumes:
+      - ./app.db:/source/app.db:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles:
+      - migration
+
+volumes:
+  postgres_data:

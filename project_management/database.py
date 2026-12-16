@@ -1,8 +1,15 @@
+import os
+
 import sqlalchemy as sa
+from sqlalchemy.orm import sessionmaker
 
-engine = sa.create_engine("sqlite:///app.db", echo=True)
+DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL or not DATABASE_URL.startswith("postgresql"):
+    raise RuntimeError("DATABASE_URL must be set to a PostgreSQL connection URL")
 
-SessionLocal = sa.orm.sessionmaker(autocommit=False, autoflush=False,bind=engine)
+engine = sa.create_engine(DATABASE_URL, echo=False, pool_pre_ping=True)
+
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
 def get_db():
