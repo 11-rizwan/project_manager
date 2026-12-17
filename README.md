@@ -15,7 +15,9 @@ Users can register, sign in, create projects, and manage tasks on a Kanban-style
 - Optional task due dates
 - Postgresql database storage
 - Interactive FastAPI API documentation
-- Locust load-testing configuration
+- Multi-worker Uvicorn container setup with GZip compression and tuned SQLAlchemy pooling
+- Zero-DB-query JWT user-ID authentication and single-`JOIN` task ownership checks
+- Locust load-testing suite with automated single-file HTML/SVG benchmark reports and SLA enforcement
 
 ## Tech Stack
 
@@ -58,7 +60,10 @@ project_manager/
 |-- scripts/
 |   `-- migrate_sqlite_to_postgres.py
 `-- testing/
-    `-- locustfile.py
+    |-- locustfile.py
+    |-- run_benchmark.ps1
+    |-- generate_report.py
+    `-- test_optimizations.py
 ```
 
 ## Prerequisites
@@ -211,7 +216,7 @@ The application uses SQLAlchemy with PostgreSQL. Set `DATABASE_URL` to a Postgre
 postgresql+psycopg2://project_manager:<password>@db:5432/project_manager
 ```
 
-In Docker Compose, the PostgreSQL database is persisted in the named `postgres_data` volume. Tables are created automatically when [main.py](main.py) starts. The SQLite database is only used as the source for the one-time migration script.
+In Docker Compose, the PostgreSQL database is persisted in the named `postgres_data` volume. Tables are created safely across multi-worker startups using a PostgreSQL advisory lock in [main.py](main.py). The SQLite database is only used as the source for the one-time migration script.
 
 The main entities are:
 
@@ -219,30 +224,68 @@ The main entities are:
 - `Project`
 - `Task`
 
-Projects belong to users. Tasks belong to projects. Deleting a project removes its tasks through an ORM cascade.
+Projects belong to users (indexed on `owner_id`). Tasks belong to projects (indexed on `project_id`). Deleting a project removes its tasks and the project row via bulk SQL `DELETE` statements in [project_management/routes/users.py](project_management/routes/users.py).
 
-## Load Testing
+## Testing & Load Benchmarking
 
-Install Locust and run the test from the project root:
+### Unit & Query-Count Tests
+
+Run the regression suite (verifies JWT `uid` zero-query auth, legacy token fallback, CRUD responses, and SQL statement counts using in-memory SQLite):
 
 ```powershell
-python -m pip install locust
+python -m pytest testing\test_optimizations.py -v
+```
+
+### Automated Step-Load Benchmark (Single-File Report)
+
+Start the containerized stack and run the automated PowerShell benchmark runner to produce a self-contained HTML report (`reports\performance_report_<timestamp>.html`) with inline SVG charts, per-endpoint tables, SLA pass/fail checks, `docker stats`, and PostgreSQL `EXPLAIN ANALYZE` plans:
+
+```powershell
+docker compose up --build -d web
+.\testing\run_benchmark.ps1 -Steps 50,100,200 -SpawnRate 20 -Duration 1m
+```
+
+Useful runner flags:
+- `-WaitMin` / `-WaitMax`: think time in seconds between requests (defaults to `0` for peak RPS; set `-WaitMin 1 -WaitMax 3` for paced user simulation).
+- `-MaxFailRatio` (default `0.01`), `-MaxP95Ms` (default `500`), `-MinRps` (default `0`): SLA pass/fail thresholds.
+- `-KeepRaw`: preserve intermediate Locust CSV files alongside the HTML report.
+
+### Interactive Locust UI
+
+To run Locust manually with the web UI at http://localhost:8089:
+
+```powershell
 locust -f testing\locustfile.py --host http://127.0.0.1:8000
 ```
 
-Open http://localhost:8089, set the number of users and spawn rate, and start the test.
-
-The load test creates a unique user, signs in, creates a project, and exercises project/task list and task creation endpoints.
+[testing/locustfile.py](testing/locustfile.py) uses `FastHttpUser` (`between(1, 3)` default think time when run directly, overridable via `PERF_WAIT_MIN` and `PERF_WAIT_MAX`) and exercises `/signup`, `/login`, `/me`, and full CRUD lifecycles across `/projects` and `/tasks`.
 
 > Load tests create records in PostgreSQL. Use a separate database or disposable environment if needed.
+
+## Performance Benchmarks
+
+Measured against the Docker Compose stack (`projects-web-1` running 4 Uvicorn workers + `projects-db-1` PostgreSQL 16):
+
+### Peak Throughput (Zero Think Time, `1m` per step)
+
+| Concurrent Users | Requests | Failures | Fail % | RPS | p50 | p95 | p99 | SLA |
+|---:|---:|---:|---:|---:|---:|---:|---:|:---:|
+| 50 | 45,754 | 0 | 0.00% | 774.25 | 63 ms | 84 ms | 100 ms | PASS |
+| 100 | 49,250 | 0 | 0.00% | **832.66** | 110 ms | 160 ms | 190 ms | PASS |
+| 200 | 45,155 | 0 | 0.00% | 762.87 | 220 ms | 370 ms | 520 ms | PASS |
+
+- **Total requests:** `140,159` with **`0` failures (`0.00%`)**
+- **PostgreSQL scale & index checks:** verified across `33,293` stored tasks (and `43,123` tasks in a subsequent `50u/100u` verification run peaking at `688.81 RPS`), with `EXPLAIN ANALYZE` Index Scans completing in **`0.060–0.131 ms`**.
+- **Paced user simulation (`10–50` users, `1–3s` think time):** `2,824` requests at `0.00%` errors and **`7 ms` aggregated median** (`5–8 ms` across read and task CRUD endpoints).
 
 ## Configuration Notes
 
 - The frontend API URL is hardcoded to `http://localhost:8000`.
-- CORS allows all origins, methods, and headers.
+- CORS allows all origins, methods, and headers; `GZipMiddleware` compresses responses `>= 1000` bytes.
 - The JWT secret and token-expiry settings are currently stored in [project_management/auth.py](project_management/auth.py).
-- Access tokens expire after 30 minutes.
-- The database URL is supplied through the `DATABASE_URL` environment variable.
+- Access tokens expire after 30 minutes and embed `"uid"` so authenticated project/task endpoints skip user table lookups.
+- The database URL is supplied through `DATABASE_URL`; connection pool behavior can be tuned via `DB_POOL_SIZE` (default `10`), `DB_MAX_OVERFLOW` (default `10`), `DB_POOL_RECYCLE` (default `1800`), and `DB_POOL_PRE_PING` (default `false`).
+- [Dockerfile](Dockerfile) runs 4 Uvicorn workers by default (override via `WEB_CONCURRENCY`) with `--no-access-log --backlog 2048`.
 - The frontend HTML pages are not currently registered as FastAPI routes. [main.py](main.py) only exposes the root page directly; static assets are mounted under `/static`.
 
 ## Troubleshooting

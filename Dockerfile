@@ -17,4 +17,4 @@ COPY . .
 
 ENV PATH=/root/.local/bin:$PATH
 EXPOSE 8000
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port 8000 --workers ${WEB_CONCURRENCY:-4} --no-access-log --backlog 2048"]
