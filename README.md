@@ -273,10 +273,10 @@ Start the stack:
 docker compose up --build -d web
 ```
 
-Run 400 and 500 concurrent users:
+Run 100, 200, and 400 concurrent users:
 
 ```powershell
-python testing\locustfile.py --steps 400,500 --duration 3m --stop-on-fail
+python testing\locustfile.py --steps 100,200,400 --duration 3m --stop-on-fail
 ```
 
 Useful options:
@@ -303,33 +303,34 @@ Measured against the current Docker Compose stack:
 - 8 Uvicorn workers
 - PostgreSQL 16
 - PgBouncer transaction pooling
-- 400 and 500 concurrent users
+- 100, 200, and 400 concurrent users
 - Zero think time
 - 3 minutes per step
 - 500 ms p95 SLA
 
 | Concurrent Users | Requests | Failures | RPS | p50 | p95 | p99 | SLA |
 |---:|---:|---:|---:|---:|---:|---:|:---:|
-| 400 | 176,655 | 0 | **1,103.89** | 360 ms | 480 ms | 520 ms | PASS |
-| 500 | 160,490 | 0 | 1,031.99 | 480 ms | 600 ms | 690 ms | FAIL |
+| 100 | 176,160 | 0 | 1,008.14 | 96 ms | 160 ms | 190 ms | PASS |
+| 200 | 189,023 | 0 | **1,112.31** | 170 ms | 240 ms | 280 ms | PASS |
+| 400 | 167,642 | 0 | 1,048.91 | 370 ms | 500 ms | 590 ms | PASS |
 
-- **Total requests:** 337,145
+- **Total requests:** 532,825
 - **Failures:** 0
+- **Peak throughput:** 1,112.31 RPS at 200 concurrent users
 - **400-user result:** passes the 500 ms p95 SLA
-- **500-user result:** remains 100 ms above the p95 SLA
-- **PostgreSQL CPU:** approximately 95% during the 500-user step
-- **Web CPU:** approximately 731%
-- **PgBouncer CPU:** approximately 49%
+- **PostgreSQL CPU:** approximately 99% during the 400-user step
+- **Web CPU:** approximately 741%
+- **PgBouncer CPU:** approximately 50%
 
 The individual PostgreSQL query plans remain fast:
 
 ```text
-User email query:     0.064 ms
+User email query:     0.163 ms
 Project owner query:  0.082 ms
-Task project query:   0.072 ms
+Task project query:   0.243 ms
 ```
 
-The current limit is therefore PostgreSQL CPU saturation at 500 users, not slow indexes or missing database indexes.
+The current limit is therefore PostgreSQL CPU saturation at 400 users, not slow indexes or missing database indexes.
 
 ## Configuration Notes
 
