@@ -37,7 +37,7 @@
       </button>
 
       <div class="auth-footer">
-        Already have an account? <a href="index.html">Sign in</a>
+        Already have an account? <a href="/">Sign in</a>
       </div>
     </div>
   </div>
@@ -74,7 +74,7 @@
         if (response.ok) {
           successMsg.textContent = "Account created! Redirecting to login...";
           successMsg.style.display = "block";
-          setTimeout(() => window.location.href = "index.html", 1500);
+          setTimeout(() => window.location.href = "/", 1500);
         } else {
           errorMsg.textContent = data.detail || "Signup failed. Try again.";
           errorMsg.style.display = "block";

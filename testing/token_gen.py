@@ -4,7 +4,7 @@ from project_management.auth import create_access_token
 from project_management.database import SessionLocal
 from project_management.models import User
 
-COUNT = 500
+COUNT = 400
 run_id = uuid.uuid4().hex[:10]
 
 db = SessionLocal()

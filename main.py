@@ -47,3 +47,23 @@ app.mount("/static", StaticFiles(directory="project_management/static"), name="s
 @app.get("/")
 def index():
     return FileResponse("project_management/frontend/index.html")
+
+
+@app.get("/index.html")
+def index_html():
+    return FileResponse("project_management/frontend/index.html")
+
+
+@app.get("/signup.html")
+def signup():
+    return FileResponse("project_management/frontend/signup.html")
+
+
+@app.get("/dashboard.html")
+def dashboard():
+    return FileResponse("project_management/frontend/dashboard.html")
+
+
+@app.get("/project.html")
+def project():
+    return FileResponse("project_management/frontend/project.html")
