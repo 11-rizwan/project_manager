@@ -6,4 +6,3 @@ __pycache__/
 .env
 reports/
 __init__.py
-scripts/
