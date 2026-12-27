@@ -16,16 +16,12 @@ def _init_db() -> None:
     """Create tables safely even when multiple Uvicorn workers boot concurrently."""
     if engine.dialect.name == "postgresql":
         with engine.connect() as conn:
-            conn.execute(sa.text("SELECT pg_advisory_lock(:lock_id)"), {"lock_id": _DB_INIT_LOCK_ID})
-            try:
-                Base.metadata.create_all(bind=conn)
-                conn.commit()
-            finally:
-                conn.execute(
-                    sa.text("SELECT pg_advisory_unlock(:lock_id)"),
-                    {"lock_id": _DB_INIT_LOCK_ID},
-                )
-                conn.commit()
+            conn.execute(
+                sa.text("SELECT pg_advisory_xact_lock(:lock_id)"),
+                {"lock_id": _DB_INIT_LOCK_ID},
+            )
+            Base.metadata.create_all(bind=conn)
+            conn.commit()
     else:
         Base.metadata.create_all(bind=engine)
 

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import insert, literal
 from sqlalchemy.orm import Session
 
 from project_management.auth import (
@@ -176,15 +177,35 @@ def create_task(
     db: Session = Depends(get_db),
     current_user_id: int = Depends(get_current_user_id),
 ):
-    _ensure_project_owned(db, project_id, current_user_id)
-    new_task = Task(
-        title=task.title,
-        description=task.description,
-        status=task.status,
-        due_date=task.due_date,
-        project_id=project_id,
+    insert_task = (
+        insert(Task)
+        .from_select(
+            [
+                Task.title,
+                Task.description,
+                Task.status,
+                Task.due_date,
+                Task.project_id,
+            ],
+            db.query(
+                literal(task.title),
+                literal(task.description),
+                literal(task.status),
+                literal(task.due_date),
+                literal(project_id),
+            ).filter(
+                Project.id == project_id,
+                Project.owner_id == current_user_id,
+            ),
+        )
+        .returning(Task)
     )
-    db.add(new_task)
+
+    new_task = db.execute(insert_task).scalar_one_or_none()
+
+    if new_task is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+
     db.commit()
     return new_task
 

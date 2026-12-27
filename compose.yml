@@ -1,6 +1,10 @@
 services:
   db:
     image: postgres:16-alpine
+    command:
+      - postgres
+      - -c
+      - max_connections=300
     ports:
       - "127.0.0.1:5433:5432"
     environment:
@@ -15,33 +19,36 @@ services:
       timeout: 5s
       retries: 10
 
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: project_manager
+      DB_USER: project_manager
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      DEFAULT_POOL_SIZE: "100"
+      MAX_CLIENT_CONN: "300"
+      MAX_DB_CONNECTIONS: "120"
+    depends_on:
+      db:
+        condition: service_healthy
+
   web:
     build: .
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgresql+psycopg2://project_manager:${POSTGRES_PASSWORD}@db:5432/project_manager
+      DATABASE_URL: postgresql+psycopg2://project_manager:${POSTGRES_PASSWORD}@pgbouncer:5432/project_manager
+      WEB_CONCURRENCY: "8"
+      DB_POOL_SIZE: "25"
+      DB_MAX_OVERFLOW: "5"
+      DB_POOL_TIMEOUT: "180"
     depends_on:
-      db:
-        condition: service_healthy
-
-  migrate:
-    build: .
-    command:
-      - python
-      - -m
-      - scripts.migrate_sqlite_to_postgres
-      - --sqlite-file
-      - /source/app.db
-    environment:
-      DATABASE_URL: postgresql+psycopg2://project_manager:${POSTGRES_PASSWORD}@db:5432/project_manager
-    volumes:
-      - ./app.db:/source/app.db:ro
-    depends_on:
-      db:
-        condition: service_healthy
-    profiles:
-      - migration
+      pgbouncer:
+        condition: service_started
 
 volumes:
   postgres_data:
