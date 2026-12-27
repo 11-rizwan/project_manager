@@ -1,5 +1,5 @@
 # Project Manager
-Live on : https://project-manager-693x.onrender.com 
+Live on : https://project-manager-693x.onrender.com
 
 A full-stack project and task management application built with FastAPI, SQLAlchemy, PostgreSQL, and a plain HTML/CSS/JavaScript frontend.
 
